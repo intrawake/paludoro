@@ -10,6 +10,9 @@ class ArtifactRevision:
     turn_id: Optional[int] = None
     visible: bool = True
     source: str = "manual"
+    raw_content: Optional[str] = None
+    fixups: List[dict] = field(default_factory=list)
+    audit_only: bool = False
 
     @property
     def display_turn(self) -> Optional[int]:
@@ -18,12 +21,17 @@ class ArtifactRevision:
         return self.turn_id
 
     def to_dict(self) -> dict:
-        return {
+        result = {
             "content": self.content,
             "turn_id": self.turn_id,
             "visible": self.visible,
             "source": self.source,
         }
+        if self.raw_content is not None:
+            result.update(raw_content=self.raw_content, fixups=self.fixups)
+        if self.audit_only:
+            result["audit_only"] = True
+        return result
 
     @classmethod
     def from_value(cls, value) -> "ArtifactRevision":
@@ -36,6 +44,9 @@ class ArtifactRevision:
                 turn_id=turn_id if isinstance(turn_id, int) else None,
                 visible=bool(value.get("visible", True)),
                 source=str(value.get("source", "legacy")),
+                raw_content=value.get("raw_content"),
+                fixups=list(value.get("fixups", [])),
+                audit_only=bool(value.get("audit_only", False)),
             )
         if isinstance(value, (list, tuple)) and value:
             # The old pair's second item was a per-artifact display index, not
@@ -119,13 +130,19 @@ class PaludoroSession:
         turn: Optional[int] = None,
         create_version: bool = True,
         source: Optional[str] = None,
+        *,
+        raw_content: Optional[str] = None,
+        fixups: Optional[List[dict]] = None,
     ):
         for hook in self.on_save_hooks:
             content = hook(artipath, content)
 
         clean_content = content.strip()
-        if self.artifacts.get(artipath) == clean_content:
-            return
+        unchanged = self.artifacts.get(artipath) == clean_content
+        if unchanged:
+            if not fixups:
+                return
+            create_version = False
 
         self.artifacts[artipath] = clean_content
         self.dirty_artifacts.add(artipath)
@@ -138,8 +155,22 @@ class PaludoroSession:
             turn_id=turn,
             visible=create_version,
             source=revision_source,
+            raw_content=raw_content,
+            fixups=list(fixups or []),
+            audit_only=unchanged,
         )
         self.revisions_for(artipath).append(revision)
+
+    def _restore_revision_value(self, artipath: str):
+        """Restore state-bearing writes, never repair-only receipts."""
+        revisions = self.revisions_for(artipath)
+        latest = next((r for r in reversed(revisions) if not r.audit_only), None)
+        if latest is not None:
+            self.artifacts[artipath] = latest.content
+        else:
+            self.artifacts.pop(artipath, None)
+        if not revisions:
+            self.artifact_versions.pop(artipath, None)
 
     def begin_chat_turn(self, user_message: str) -> ChatTurn:
         turn = ChatTurn(self.next_turn_id, user_message)
@@ -174,12 +205,8 @@ class PaludoroSession:
 
             affected.append(artipath)
             removed_contents.extend(revision.content for revision in removed)
-            if retained:
-                self.artifact_versions[artipath] = retained
-                self.artifacts[artipath] = retained[-1].content
-            else:
-                self.artifact_versions.pop(artipath, None)
-                self.artifacts.pop(artipath, None)
+            self.artifact_versions[artipath] = retained
+            self._restore_revision_value(artipath)
             self.dirty_artifacts.add(artipath)
 
         return affected, removed_contents
@@ -202,11 +229,7 @@ class PaludoroSession:
             raise ValueError("Cannot delete the last version")
 
         removed = revisions.pop(visible_indices[version_index])
-        if revisions:
-            self.artifacts[artipath] = revisions[-1].content
-        else:
-            self.artifact_versions.pop(artipath, None)
-            self.artifacts.pop(artipath, None)
+        self._restore_revision_value(artipath)
         self.dirty_artifacts.add(artipath)
         return [removed.content]
 
@@ -276,7 +299,8 @@ class PaludoroSession:
         # without leaving a revision. Preserve that state as a hidden baseline.
         for artipath, content in self.artifacts.items():
             revisions = self.revisions_for(artipath)
-            if not revisions or revisions[-1].content != content:
+            latest = next((r for r in reversed(revisions) if not r.audit_only), None)
+            if latest is None or latest.content != content:
                 revisions.append(
                     ArtifactRevision(content, visible=False, source="legacy-current")
                 )

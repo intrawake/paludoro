@@ -1,5 +1,6 @@
 from unittest.mock import patch, AsyncMock
 import asyncio
+import sxpb
 from paludoro.state import PaludoroSession
 from paludoro.agent_pipeline import AgentPipeline
 
@@ -82,7 +83,7 @@ def test_invalid_artifact_silently_ignored():
 
 
 def test_extra_closing_paren_stripped():
-    """When an artifact ends with \n)\n), strip the last \n) and retry parse."""
+    """A repaired artifact is saved as strictly parseable canonical SxPB."""
     config = {
         "agent_dict": {
             "test_agent": {
@@ -110,7 +111,10 @@ def test_extra_closing_paren_stripped():
         assert mock_api.call_count == 1
         stored = session.artifacts["answer.sxpb"]
         assert "hello world" in stored
-        # Trailing \n)\n) stripped — ends with just one closing paren line.
-        assert stored.endswith("\n)")
+        parsed = sxpb.loads(stored, precise=True)
+        assert isinstance(parsed, sxpb.Mesg)
+        assert parsed["answer"] == "hello world"
+        assert stored == sxpb.dumps(parsed).strip()
+        assert session.revisions_for("answer.sxpb")[-1].fixups
 
     asyncio.run(run())

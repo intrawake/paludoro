@@ -1,4 +1,5 @@
 from collections.abc import MutableMapping, MutableSequence
+from dataclasses import asdict
 import logging
 import os
 import time
@@ -6,12 +7,43 @@ from typing import Any, Dict, List, Optional, cast
 
 import httpx2 as httpx
 import sxpb
+from sxpb_llm import parse_lenient_sxpb
+from sxpb_llm.block_parse import parse_code_blocks
 from paludoro.state import PaludoroSession, parse_assistant_response
 from paludoro.api import call_api, call_image_api
 from paludoro.prompt import build_prompt, build_instruction_section
 from paludoro.config import get_resource_path
 
 logger = logging.getLogger(__name__)
+
+
+def _retry_view(response: str, canonical: dict[str, str]) -> str:
+    """Extracted block view, not a literal assistant transcript."""
+    blocks = parse_code_blocks(response)
+    selected = {
+        block.filepath: index
+        for index, block in enumerate(blocks)
+        if block.operation == ">" and block.filepath
+    }
+    view = [
+        {
+            "language": block.language,
+            "operation": block.operation or "",
+            "path": block.filepath or "",
+            "error": block.error.value if block.error else "",
+            "content": (
+                canonical[block.filepath]
+                if block.filepath in canonical
+                and selected.get(block.filepath) == index
+                and block.operation == ">"
+                else block.content
+            ),
+        }
+        for index, block in enumerate(blocks)
+    ]
+    return "Normalized previous attempt (not a literal transcript):\n" + sxpb.dumps(
+        {"blocks": view}
+    )
 
 
 class AgentPipeline:
@@ -346,13 +378,14 @@ class AgentPipeline:
                 messages.append({"role": "user", "content": prompt_text})
 
                 accepted_so_far = set()
+                changed_paths = set()
                 clean_resp = ""
 
                 MAX_ATTEMPTS = 3
                 for attempt in range(MAX_ATTEMPTS):
                     if await check_cancel():
                         logger.info(f"[{agent_name}] Cancelled during text generation.")
-                        return sorted(accepted_so_far) if accepted_so_far else []
+                        return sorted(changed_paths)
 
                     response_raw = await call_api(
                         model_name,
@@ -365,13 +398,14 @@ class AgentPipeline:
                     )
                     if not response_raw:
                         logger.error(f"[{agent_name}] Failed to get response.")
-                        return sorted(accepted_so_far) if accepted_so_far else []
+                        return sorted(changed_paths)
 
                     clean_resp, new_artifacts, malformed_errors = (
                         parse_assistant_response(response_raw)
                     )
 
                     valid_artifacts = {}
+                    repair_metadata = {}
                     accepted_names = []
                     retry_names = []
                     artifact_errors = {}
@@ -387,21 +421,12 @@ class AgentPipeline:
 
                         if a.endswith(".sxpb"):
                             try:
-                                parsed = sxpb.loads(content, precise=True)
+                                result = parse_lenient_sxpb(content, precise=True)
+                                parsed = result.value
                             except Exception as e:
-                                # Some models append an extra closing paren line.
-                                if content.endswith("\n)\n)"):
-                                    content = content[:-2]
-                                    try:
-                                        parsed = sxpb.loads(content, precise=True)
-                                    except Exception as e2:
-                                        retry_names.append(a)
-                                        artifact_errors[a] = str(e2)
-                                        continue
-                                else:
-                                    retry_names.append(a)
-                                    artifact_errors[a] = str(e)
-                                    continue
+                                retry_names.append(a)
+                                artifact_errors[a] = str(e)
+                                continue
 
                             # Type-check against default artifact type
                             if a in default_sxpb_types:
@@ -418,6 +443,13 @@ class AgentPipeline:
                                     )
                                     continue
 
+                            if result.fixups:
+                                repair_metadata[a] = (
+                                    content,
+                                    [asdict(fix) for fix in result.fixups],
+                                )
+                            content = sxpb.dumps(parsed).strip()
+
                         valid_artifacts[a] = content
                         accepted_names.append(a)
 
@@ -428,18 +460,31 @@ class AgentPipeline:
                                 retry_names.append(a)
                                 artifact_errors[a] = f"Missing required artifact: {a}"
 
+                    for a, content in valid_artifacts.items():
+                        if a in accepted_so_far:
+                            continue
+                        changed = self.session.artifacts.get(a) != content
+                        raw_content, fixups = repair_metadata.get(a, (None, None))
+                        if changed or fixups:
+                            self.session.save_artifact(
+                                a,
+                                content,
+                                turn=self.turn_id,
+                                source="agent",
+                                raw_content=raw_content,
+                                fixups=fixups,
+                            )
+                        accepted_so_far.add(a)
+                        if changed:
+                            changed_paths.add(a)
+
                     if retry_names:
                         messages.append(
-                            {"role": assistant_role, "content": response_raw}
+                            {
+                                "role": assistant_role,
+                                "content": _retry_view(response_raw, valid_artifacts),
+                            }
                         )
-
-                        # Partial acceptance: save valid artifacts immediately
-                        for a, content in valid_artifacts.items():
-                            if self.session.artifacts.get(a) != content:
-                                self.session.save_artifact(
-                                    a, content, turn=self.turn_id, source="agent"
-                                )
-                                accepted_so_far.add(a)
 
                         # Build structured error report
                         failed_names = list(retry_names)
@@ -479,24 +524,10 @@ class AgentPipeline:
                         f"[{agent_name}] Generated artifacts: {list(new_artifacts.keys())}"
                     )
 
-                    # Save new artifacts (don't overwrite already-accepted ones)
-                    for artipath, content in new_artifacts.items():
-                        if output_artipaths and artipath not in output_artipaths:
-                            continue
-                        if artipath not in accepted_so_far:
-                            if self.session.artifacts.get(artipath) != content:
-                                self.session.save_artifact(
-                                    artipath,
-                                    content,
-                                    turn=self.turn_id,
-                                    source="agent",
-                                )
-                                accepted_so_far.add(artipath)
-
-                    return sorted(accepted_so_far)
+                    return sorted(changed_paths)
 
                 logger.error(f"[{agent_name}] Failed after {MAX_ATTEMPTS} attempts.")
-                return sorted(accepted_so_far) if accepted_so_far else []
+                return sorted(changed_paths)
 
             elif "image" in generate_as:
                 if not instruction:

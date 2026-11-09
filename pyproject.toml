@@ -9,8 +9,8 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "sxpb @ git+https://github.com/sxproto/sxpb-py@539ea1b3fde70abe6c1c2f5188290e51a577d204",
-    "sxpb-llm[async] @ git+https://github.com/intrawake/sxpb-llm.git@56dd2284d690ba1214485e089105d074a78fe066",
+    "sxpb @ git+https://github.com/sxproto/sxpb-py@ee53905ac0a54dc1cafea577952ec1e7935e3d46",
+    "sxpb-llm[async] @ git+https://github.com/intrawake/sxpb-llm.git@b73922ba0e0c7ece90c2c99fbb1022b7970f3657",
     "fastapi>=0.136.1",
     "uvicorn>=0.46.0",
     "opentelemetry-sdk",
