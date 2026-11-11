@@ -1,6 +1,8 @@
 from paludoro.state import PaludoroSession
 from typing import List, Optional
 
+from sxpb_llm import format_code_block
+
 
 def build_instruction_section(
     output_artipaths: List[str],
@@ -78,10 +80,12 @@ def build_prompt(
                 continue
             if artipath in session.artifacts:
                 content = session.artifacts[artipath]
-                if content and not content.endswith("\n"):
-                    content += "\n"
                 lang = "text" if artipath.endswith(".txt") else "sxpb"
-                lines.append(f"```{lang} {arrow} {artipath}\n{content}```")
+                lines.append(
+                    format_code_block(
+                        content, language=lang, operation=arrow, filepath=artipath
+                    )
+                )
                 lines.append("")
 
     has_artifacts = any(

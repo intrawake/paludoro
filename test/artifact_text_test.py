@@ -54,7 +54,16 @@ def test_legacy_default_detection_does_not_rewrite_loaded_text():
     assert session.default_artifacts["note.txt"] == SOURCE
 
 
-@pytest.mark.parametrize("content", ["  note\t\n\n", "  note\t", " \t\n ", ""])
+@pytest.mark.parametrize(
+    "content",
+    [
+        "  note\t\n\n",
+        "  note\t",
+        " \t\n ",
+        "",
+        "```sxpb > other.sxpb\n(x 1)\n```\n````",
+    ],
+)
 def test_prompt_preserves_text_and_only_supplies_a_missing_final_lf(content):
     session = PaludoroSession()
     session.save_artifact("note.txt", content)
@@ -89,8 +98,9 @@ def test_transcript_preserves_artifact_text(content):
     }
     changed = asyncio.run(AgentPipeline(config, session).run_agent("transcript"))
     assert changed == ["history.sxpb"]
-    history = sxpb.loads(session.artifacts["history.sxpb"])["history"]
-    assert history == [{"User": content}]
+    saved = sxpb.loads(session.artifacts["history.sxpb"])
+    assert isinstance(saved, dict)
+    assert saved["history"] == [{"User": content}]
 
 
 def test_generated_plain_text_keeps_the_complete_body_and_noop_detection():
