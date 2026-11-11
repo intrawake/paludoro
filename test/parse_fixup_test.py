@@ -185,7 +185,7 @@ def test_repaired_wrong_type_still_rejected_without_audit(tmp_path):
     assert "Wrong top-level" in calls[1][-1]["content"]
 
 
-def test_precise_collection_kinds_and_plain_text_storage_policy():
+def test_precise_collection_kinds_and_plain_text_preserved():
     session, pipeline = setup(("answer.sxpb", "note.txt"))
     source = '(bag (()) one two)(variant ()(name "value"))(many (()) (x 1))'
     changed, _ = execute(
@@ -198,6 +198,5 @@ def test_precise_collection_kinds_and_plain_text_storage_policy():
     assert isinstance(value, sxpb.Mesg)
     assert isinstance(value["bag"], sxpb.List) and isinstance(value["many"], sxpb.Many)
     assert sxpb.dumps(value) == sxpb.dumps(sxpb.loads(source, precise=True))
-    # Storage trimming is an application policy, separate from block parsing.
-    assert session.artifacts["note.txt"] == "Keep ) literally"
+    assert session.artifacts["note.txt"] == "Keep ) literally\n"
     assert changed == ["answer.sxpb", "note.txt"]

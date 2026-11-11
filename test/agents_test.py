@@ -486,7 +486,7 @@ async def test_type_check_partial_acceptance():
 
     assert "data.txt" in changed
     assert "mood.sxpb" in changed
-    assert session.artifacts["data.txt"] == "hello"
+    assert session.artifacts["data.txt"] == "hello\n"
     assert "cheerful" in session.artifacts["mood.sxpb"]
 
 

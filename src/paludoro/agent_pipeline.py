@@ -227,7 +227,7 @@ class AgentPipeline:
                     nonlocal changed
                     if triggered_by and remote_name != triggered_by:
                         return
-                    content = self.session.artifacts.get(remote_name, "").strip()
+                    content = self.session.artifacts.get(remote_name, "")
                     if content:
                         role = details.get("name", "Unknown")
                         history_list.append({role: content})
@@ -448,7 +448,7 @@ class AgentPipeline:
                                     content,
                                     [asdict(fix) for fix in result.fixups],
                                 )
-                            content = sxpb.dumps(parsed).strip()
+                            content = sxpb.dumps(parsed)
 
                         valid_artifacts[a] = content
                         accepted_names.append(a)

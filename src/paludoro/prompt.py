@@ -68,22 +68,20 @@ def build_prompt(
 
     # 1. Instruction (no custom heading)
     if instruction:
-        lines.append(instruction.strip())
+        lines.append(instruction)
         lines.append("")
 
-    # Helper for adding artifacts with stripped whitespace and trailing newline
+    # Keep artifact text intact; only supply a missing LF for the closing fence.
     def add_artifacts(artifact_list, arrow="<"):
         for artipath in artifact_list:
             if artipath in exclude_artipaths:
                 continue
             if artipath in session.artifacts:
-                content = session.artifacts[artipath].strip()
-                if not content:
-                    continue
+                content = session.artifacts[artipath]
+                if content and not content.endswith("\n"):
+                    content += "\n"
                 lang = "text" if artipath.endswith(".txt") else "sxpb"
-                lines.append(f"```{lang} {arrow} {artipath}")
-                lines.append(content)
-                lines.append("```")
+                lines.append(f"```{lang} {arrow} {artipath}\n{content}```")
                 lines.append("")
 
     has_artifacts = any(

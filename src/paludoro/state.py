@@ -137,21 +137,20 @@ class PaludoroSession:
         for hook in self.on_save_hooks:
             content = hook(artipath, content)
 
-        clean_content = content.strip()
-        unchanged = self.artifacts.get(artipath) == clean_content
+        unchanged = self.artifacts.get(artipath) == content
         if unchanged:
             if not fixups:
                 return
             create_version = False
 
-        self.artifacts[artipath] = clean_content
+        self.artifacts[artipath] = content
         self.dirty_artifacts.add(artipath)
 
         if turn == -1:
             turn = None
         revision_source = source or ("agent" if turn is not None else "manual")
         revision = ArtifactRevision(
-            content=clean_content,
+            content=content,
             turn_id=turn,
             visible=create_version,
             source=revision_source,
@@ -247,10 +246,9 @@ class PaludoroSession:
         self.artifacts.clear()
         self.artifact_versions.clear()
         for artipath, content in self.default_artifacts.items():
-            clean_content = content.strip()
-            self.artifacts[artipath] = clean_content
+            self.artifacts[artipath] = content
             self.artifact_versions[artipath] = [
-                ArtifactRevision(clean_content, turn_id=0, source="default")
+                ArtifactRevision(content, turn_id=0, source="default")
             ]
         self.chat_turns.clear()
         self.next_turn_id = 1
@@ -286,6 +284,8 @@ class PaludoroSession:
         for artipath, values in data.get("artifact_versions", {}).items():
             revisions = [ArtifactRevision.from_value(value) for value in values]
             if schema_version < 2 and revisions:
+                # The old writer trimmed defaults; recognize its historical
+                # baseline without changing any loaded content.
                 default_content = self.default_artifacts.get(artipath)
                 if (
                     default_content is not None
