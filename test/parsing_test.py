@@ -1,3 +1,5 @@
+import pytest
+
 from paludoro.state import parse_assistant_response
 
 
@@ -67,9 +69,20 @@ def test_text_artifact_parsing():
     clean, artifacts, malformed = parse_assistant_response(msg)
     assert malformed == []
     assert "image.txt" in artifacts
-    assert artifacts["image.txt"] == "A cute sprite detective with auburn hair."
+    assert artifacts["image.txt"] == "A cute sprite detective with auburn hair.\n"
     assert "A cute sprite detective" not in clean
     print("✅ test_text_artifact_parsing passed!")
+
+
+@pytest.mark.parametrize("arrow", [">", "<"])
+def test_unfenced_operation_lines_are_prose(arrow):
+    source = f"Before.\n{arrow}answer.sxpb\n(answer hello)\nAfter."
+    assert parse_assistant_response(source) == (source, {}, [])
+
+
+def test_non_artifact_fences_keep_original_spelling_and_line_endings():
+    source = "Before.\n  ~~~~py  \r\nx  \r\n  ~~~~~  \r\nAfter."
+    assert parse_assistant_response(source) == (source, {}, [])
 
 
 if __name__ == "__main__":

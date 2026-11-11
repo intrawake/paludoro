@@ -326,11 +326,8 @@ class PaludoroSession:
 def parse_assistant_response(content: str) -> Tuple[str, Dict[str, str], List[str]]:
     """Extracts virtual artifact saves from the assistant response.
 
-    Supports:
-    1. ```lang >artipath ... ``` (fenced code blocks)
-    2. >artipath (bare lines, content until end of prose or next >/<)
-
-    Fenced > blocks win over bare > patterns for the same filepath.
+    Only fenced ```lang >artipath ... ``` blocks write artifacts.
+    Unfenced operation-looking lines remain prose; artifact contents are exact.
 
     Returns (clean_response, new_artifacts, malformed_errors).
     """
@@ -366,12 +363,5 @@ def parse_assistant_response(content: str) -> Tuple[str, Dict[str, str], List[st
 
 
 def _reconstruct_fence(block: CodeBlock) -> str:
-    """Reconstruct a fenced code block from a :class:`CodeBlock`."""
-    fence_info = block.language
-    if block.operation:
-        fence_info += f" {block.operation}"
-    if block.filepath:
-        fence_info += f" {block.filepath}"
-    if block.content:
-        return f"```{fence_info}\n{block.content}\n```"
-    return f"```{fence_info}\n```"
+    """Retain the original fence spelling and line endings."""
+    return (block.opening or "") + block.content + (block.closing or "")

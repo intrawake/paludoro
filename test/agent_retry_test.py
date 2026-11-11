@@ -23,8 +23,8 @@ def test_agent_invalid_write_retry():
 
         # We will mock the API to return a bad write on attempt 1, and a good write on attempt 2
         responses = [
-            "I will write to a bad artifact!\n\n>bad.sxpb\n(bad)\n\nAnd a good one\n\n>allowed.sxpb\n(good)\n",
-            "Oops, my bad. Let me fix that.\n\n>allowed.sxpb\n(good 2)\n",
+            "I will write to a bad artifact!\n\n```sxpb > bad.sxpb\n(bad)\n```\n\nAnd a good one\n\n```sxpb > allowed.sxpb\n(good)\n```\n",
+            "Oops, my bad. Let me fix that.\n\n```sxpb > allowed.sxpb\n(good 2)\n```\n",
         ]
 
         async def mock_call_api(*args, **kwargs):
@@ -63,9 +63,9 @@ def test_invalid_artifact_silently_ignored():
     # Model writes to bad.sxpb (invalid) and allowed.sxpb (valid)
     response = (
         "I will write to a bad artifact!"
-        "\n\n>bad.sxpb\n(bad)"
+        "\n\n```sxpb > bad.sxpb\n(bad)\n```"
         "\n\nAnd a good one"
-        "\n\n>allowed.sxpb\n(good)\n"
+        "\n\n```sxpb > allowed.sxpb\n(good)\n```\n"
     )
 
     async def run():
@@ -99,7 +99,9 @@ def test_extra_closing_paren_stripped():
     pipeline = AgentPipeline(config, session)
 
     # Nested SxPB with an extra closing paren line — model hallucination.
-    response = 'Here you go!\n\n>answer.sxpb\n(answer\n  "hello world"\n)\n)\n'
+    response = (
+        'Here you go!\n\n```sxpb > answer.sxpb\n(answer\n  "hello world"\n)\n)\n```\n'
+    )
 
     async def run():
         mock_api = AsyncMock(return_value=response)

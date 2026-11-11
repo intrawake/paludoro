@@ -228,8 +228,8 @@ async def test_model_assistant_role_in_retry():
 
     # First response is invalid (writes to bad artifact), second is valid
     responses = [
-        "Oops!\n\n>bad.sxpb\n(bad)\n",
-        "Fixed.\n\n>allowed.sxpb\n(good)\n",
+        "Oops!\n\n```sxpb > bad.sxpb\n(bad)\n```\n",
+        "Fixed.\n\n```sxpb > allowed.sxpb\n(good)\n```\n",
     ]
 
     async def mock_call_api(*args, **kwargs):
@@ -266,8 +266,8 @@ async def test_model_assistant_role_defaults_to_assistant():
     pipeline = AgentPipeline(config, session)
 
     responses = [
-        "Oops!\n\n>bad.sxpb\n(bad)\n",
-        "Fixed.\n\n>allowed.sxpb\n(good)\n",
+        "Oops!\n\n```sxpb > bad.sxpb\n(bad)\n```\n",
+        "Fixed.\n\n```sxpb > allowed.sxpb\n(good)\n```\n",
     ]
 
     async def mock_call_api(*args, **kwargs):
@@ -358,8 +358,8 @@ async def test_type_check_rejects_wrong_sxpb_type():
     # First response: wrong type (SxpbMesg instead of SxpbNest)
     # Second response: correct
     responses = [
-        f">mood.sxpb\n{SXPB_MESG_CONTENT}\n",
-        f">mood.sxpb\n{SXPB_NEST_CONTENT}\n",
+        f"```sxpb > mood.sxpb\n{SXPB_MESG_CONTENT}\n```\n",
+        f"```sxpb > mood.sxpb\n{SXPB_NEST_CONTENT}\n```\n",
     ]
 
     async def mock_call_api(*args, **kwargs):
@@ -408,7 +408,7 @@ async def test_type_check_accepts_correct_sxpb_type():
         mock_res.return_value = MagicMock(
             exists=lambda: True, read_text=lambda: SXPB_NEST_DEFAULT
         )
-        mock_call.return_value = f">mood.sxpb\n{SXPB_NEST_CONTENT}\n"
+        mock_call.return_value = f"```sxpb > mood.sxpb\n{SXPB_NEST_CONTENT}\n```\n"
         changed = await pipeline.run_agent("agent")
 
     assert changed == ["mood.sxpb"]
@@ -435,7 +435,7 @@ async def test_type_check_no_default_no_check():
         patch("paludoro.agent_pipeline.call_api", new_callable=AsyncMock) as mock_call,
         patch("os.getenv", return_value="http://mock-api"),
     ):
-        mock_call.return_value = f">data.sxpb\n{SXPB_MESG_CONTENT}\n"
+        mock_call.return_value = f"```sxpb > data.sxpb\n{SXPB_MESG_CONTENT}\n```\n"
         changed = await pipeline.run_agent("agent")
 
     assert changed == ["data.sxpb"]
@@ -464,8 +464,8 @@ async def test_type_check_partial_acceptance():
     # Attempt 1: data.txt good (code block), mood.sxpb wrong type
     # Attempt 2: mood.sxpb fixed
     responses = [
-        f">mood.sxpb\n{SXPB_MESG_CONTENT}\n\n```text >data.txt\nhello\n```\n",
-        f">mood.sxpb\n{SXPB_NEST_CONTENT}\n",
+        f"```sxpb > mood.sxpb\n{SXPB_MESG_CONTENT}\n```\n\n```text >data.txt\nhello\n```\n",
+        f"```sxpb > mood.sxpb\n{SXPB_NEST_CONTENT}\n```\n",
     ]
 
     async def mock_call_api(*args, **kwargs):
@@ -523,7 +523,7 @@ async def test_exposes_without_default_are_required():
         ) as mock_call,
         patch("os.getenv", return_value="http://mock-api"),
     ):
-        mock_call.return_value = ">dialogue_line.txt\nHello!\n\n>cosmetic.sxpb\n(good)\n\n>mood.sxpb\n(happy)\n"
+        mock_call.return_value = "```text > dialogue_line.txt\nHello!\n```\n\n```sxpb > cosmetic.sxpb\n(good)\n```\n\n```sxpb > mood.sxpb\n(happy)\n```\n"
         await pipeline.run_agent("agent")
 
         # Check the prompt sent to the model

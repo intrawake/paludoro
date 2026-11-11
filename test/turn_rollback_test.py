@@ -138,8 +138,8 @@ async def test_pipeline_tags_entire_generated_cascade_with_one_turn():
 
     async def fake_text(*args, **kwargs):
         if kwargs["agent_name"] == "main":
-            return ">dialogue_line.txt\nHi!\n\n>look.txt\nA sleepy red panda.\n"
-        return ">image.txt\nA painted sleepy red panda.\n"
+            return "```text > dialogue_line.txt\nHi!\n```\n\n```text > look.txt\nA sleepy red panda.\n```\n"
+        return "```text > image.txt\nA painted sleepy red panda.\n```\n"
 
     with (
         patch(

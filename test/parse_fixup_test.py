@@ -68,19 +68,19 @@ def test_one_call_clean_save_future_prompt_and_durable_raw_receipt(body):
     assert value["answer"] == "hello world"
     assert sxpb.dumps(value).strip() == stored
     revision = session.revisions_for("answer.sxpb")[-1]
-    # Shared block extraction strips terminal whitespace before parsing.
-    assert revision.raw_content == body.rstrip()
+    # The audit receipt retains the exact body, including its final EOL.
+    assert revision.raw_content == body + "\n"
     assert revision.fixups == [
         {
             "kind": "remove_trailing_close_paren",
-            "offset": body.rstrip().rindex(")"),
+            "offset": body.rindex(")"),
             "removed": ")",
         }
     ]
     _, next_calls = execute(pipeline, [None])
     prompt = next(m["content"] for m in next_calls[0] if m["role"] == "user")
     blocks = [b for b in parse_code_blocks(prompt) if b.filepath == "answer.sxpb"]
-    assert blocks and all(b.content == stored for b in blocks)
+    assert blocks and all(b.content == stored + "\n" for b in blocks)
     reloaded = PaludoroSession()
     reloaded.from_dict(json.loads(json.dumps(session.to_dict())))
     assert reloaded.revisions_for("answer.sxpb")[-1].to_dict() == revision.to_dict()
@@ -104,7 +104,7 @@ def test_partial_repair_retry_view_errors_and_no_overwrite_across_three_attempts
     good_block = next(b for b in view if b["path"] == "answer.sxpb")
     bad_block = next(b for b in view if b["path"] == "other.sxpb")
     assert good_block["content"] == session.artifacts["answer.sxpb"]
-    assert bad_block["content"] == "(broken"
+    assert bad_block["content"] == "(broken\n"
     assert any("Prose remains" in b["content"] for b in view)
     assert "Error for: other.sxpb" in calls[1][-1]["content"]
     assert first.endswith("(broken\n```")  # Original response string was not rewritten.
@@ -114,7 +114,9 @@ def test_repair_noop_retains_hidden_audit_without_triggering_downstream_changes(
     session, pipeline = setup()
     canonical = sxpb.dumps(sxpb.loads('(answer "hello world")', precise=True)).strip()
     session.save_artifact("answer.sxpb", canonical)
-    changed, _ = execute(pipeline, ['>answer.sxpb\n(answer "hello world")\n)'])
+    changed, _ = execute(
+        pipeline, ['```sxpb > answer.sxpb\n(answer "hello world")\n)\n```']
+    )
     assert not changed
     revisions = session.revisions_for("answer.sxpb")
     assert len(revisions) == 2 and not revisions[-1].visible
@@ -134,7 +136,9 @@ def test_retry_projection_preserves_duplicate_prose_readonly_forbidden_and_unmat
         f"Prose repeats {body}\n\n```sxpb < answer.sxpb\n{body}\n```\n"
         f"```sxpb > forbidden.sxpb\n{body}\n```\n"
         f"```sxpb > answer.sxpb\n{body}\n```\n"
-        f">answer.sxpb\n{body}\n\n```sxpb > broken.sxpb\n(unfinished"
+        f">answer.sxpb\n{body}\n\n"
+        f"```sxpb > answer.sxpb\n{body}\n```\n"
+        f"```sxpb > broken.sxpb\n(unfinished"
     )
     canonical = sxpb.dumps({"answer": "hello world"}).strip()
     projection = sxpb.loads(
@@ -144,10 +148,14 @@ def test_retry_projection_preserves_duplicate_prose_readonly_forbidden_and_unmat
     view = projection["blocks"]
     writes = [b for b in view if b["path"] == "answer.sxpb" and b["operation"] == ">"]
     assert len(writes) == 2
-    assert writes[0]["content"] == body and writes[1]["content"] == canonical
-    assert next(b for b in view if b["operation"] == "<")["content"] == body
-    assert next(b for b in view if b["path"] == "forbidden.sxpb")["content"] == body
-    assert any(body in b["content"] for b in view if b["error"] == "not_fenced")
+    assert writes[0]["content"] == body + "\n" and writes[1]["content"] == canonical
+    assert next(b for b in view if b["operation"] == "<")["content"] == body + "\n"
+    assert (
+        next(b for b in view if b["path"] == "forbidden.sxpb")["content"] == body + "\n"
+    )
+    assert any(
+        ">answer.sxpb\n" in b["content"] for b in view if b["error"] == "not_fenced"
+    )
     broken = next(b for b in view if b["path"] == "broken.sxpb")
     assert broken["error"] == "unmatched_fence" and broken["content"] == "(unfinished"
 
@@ -157,7 +165,7 @@ def test_retry_projection_preserves_duplicate_prose_readonly_forbidden_and_unmat
 )
 def test_unrepairable_stays_rejected(body):
     session, pipeline = setup()
-    changed, calls = execute(pipeline, [f">answer.sxpb\n{body}"] * 3)
+    changed, calls = execute(pipeline, [f"```sxpb > answer.sxpb\n{body}\n```"] * 3)
     assert not changed and len(calls) == 3
     assert "answer.sxpb" not in session.artifacts
 
@@ -169,13 +177,15 @@ def test_repaired_wrong_type_still_rejected_without_audit(tmp_path):
     pipeline.agent_dict["test"]["expose_by_artipath"] = [
         {"answer.sxpb": {"default": str(default), "required": True}}
     ]
-    changed, calls = execute(pipeline, [">answer.sxpb\n(()) one two\n)"] * 3)
+    changed, calls = execute(
+        pipeline, ["```sxpb > answer.sxpb\n(()) one two\n)\n```"] * 3
+    )
     assert not changed and len(calls) == 3
     assert "answer.sxpb" not in session.artifacts
     assert "Wrong top-level" in calls[1][-1]["content"]
 
 
-def test_precise_collection_kinds_and_plain_text_preserved():
+def test_precise_collection_kinds_and_plain_text_storage_policy():
     session, pipeline = setup(("answer.sxpb", "note.txt"))
     source = '(bag (()) one two)(variant ()(name "value"))(many (()) (x 1))'
     changed, _ = execute(
@@ -188,5 +198,6 @@ def test_precise_collection_kinds_and_plain_text_preserved():
     assert isinstance(value, sxpb.Mesg)
     assert isinstance(value["bag"], sxpb.List) and isinstance(value["many"], sxpb.Many)
     assert sxpb.dumps(value) == sxpb.dumps(sxpb.loads(source, precise=True))
+    # Storage trimming is an application policy, separate from block parsing.
     assert session.artifacts["note.txt"] == "Keep ) literally"
     assert changed == ["answer.sxpb", "note.txt"]
