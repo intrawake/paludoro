@@ -987,10 +987,9 @@ function renderLlmLog(requests: any[]) {
       const statusIcon = isError ? "❌" : "✅";
       const kindBadge = req.kind === "image" ? "🖼️" : "💬";
 
-      // Build messages preview — each per-role message is individually collapsible
-      let messagesPreview = "";
+      let messageBlocks = "";
       if (req.request_messages && req.request_messages.length > 0) {
-        messagesPreview = req.request_messages
+        messageBlocks = req.request_messages
           .map((m: any) => {
             const role = escapeHtml(m.role || "?");
             const content = escapeHtml(
@@ -998,8 +997,6 @@ function renderLlmLog(requests: any[]) {
                 ? m.content
                 : JSON.stringify(m.content),
             );
-            const preview =
-              content.length > 120 ? content.slice(0, 120) + "…" : content;
             return `<details style="margin: 0.25rem 0; border: 1px solid #333; border-radius: 4px; overflow: hidden;"><summary style="cursor: pointer; color: var(--accent); font-weight: bold; padding: 0.35rem 0.5rem; background: #1a1a1a;">${role}</summary><div style="padding: 0.35rem 0.5rem; background: #111; color: #ccc; white-space: pre-wrap;">${content}</div></details>`;
           })
           .join("");
@@ -1031,7 +1028,7 @@ function renderLlmLog(requests: any[]) {
           </div>
           <details>
             <summary style="cursor: pointer; color: #aaa; font-size: 0.85em;">Messages (${req.request_messages?.length || 0})</summary>
-            ${messagesPreview}
+            ${messageBlocks}
           </details>
           ${reasoningBlock}
           ${responseBlock}

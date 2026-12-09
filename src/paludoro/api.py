@@ -38,29 +38,18 @@ def _log_request(
     kind: str = "text",
     reasoning: str | None = None,
 ) -> None:
-    def truncate(s):
-        if not isinstance(s, str):
-            return s
-        if len(s) > 10000:
-            if s.startswith("data:image"):
-                return s[:50] + "... [TRUNCATED IMAGE BASE64] ..."
-            return s[:10000] + "... [TRUNCATED] ..."
-        return s
-
-    clean_messages = []
-    for m in messages:
-        clean_messages.append({"role": m["role"], "content": truncate(m["content"])})
-
     entry: dict = {
         "timestamp": time.time(),
         "model": model,
         "agent": agent_name,
         "kind": kind,
         "duration": round(duration, 2),
-        "request_messages": clean_messages,
-        "response": truncate(response),
+        "request_messages": [
+            {"role": m["role"], "content": m["content"]} for m in messages
+        ],
+        "response": response,
         "error": error,
-        "reasoning": truncate(reasoning) if reasoning else None,
+        "reasoning": reasoning,
     }
     _llm_request_log.append(entry)
 

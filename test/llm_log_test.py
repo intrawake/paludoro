@@ -118,26 +118,25 @@ def test_image_kind():
     assert log[0]["kind"] == "image"
 
 
-def test_log_truncation():
-    large_content = "A" * 15000
-    img_b64 = "data:image/png;base64," + ("B" * 15000)
+def test_log_preserves_full_request_and_response():
+    messages = [
+        {"role": "system", "content": "Instruction. " * 1000},
+        {"role": "user", "content": "data:image/png;base64," + "A" * 15000},
+    ]
+    response = "Response text. " * 1000
+    reasoning = "Reasoning text. " * 1000
 
     _log_request(
         model="m",
         agent_name="a",
-        messages=[{"role": "user", "content": large_content}],
-        response=img_b64,
+        messages=messages,
+        response=response,
         error=None,
         duration=0.1,
+        reasoning=reasoning,
     )
 
-    log = get_llm_request_log()
-    entry = log[0]
-
-    # Content should be truncated to 10000 + "... [TRUNCATED] ..."
-    assert len(entry["request_messages"][0]["content"]) < 15000
-    assert "[TRUNCATED]" in entry["request_messages"][0]["content"]
-
-    # Image base64 should be truncated even more aggressively if it starts with data:image
-    assert len(entry["response"]) < 100
-    assert "[TRUNCATED IMAGE BASE64]" in entry["response"]
+    (entry,) = get_llm_request_log()
+    assert entry["request_messages"] == messages
+    assert entry["response"] == response
+    assert entry["reasoning"] == reasoning
