@@ -31,5 +31,15 @@ pdm run server
 ```
 The server will be available at `http://localhost:8000`.
 
+### OpenTelemetry (optional)
+
+`pdm install --prod` skips the SDK, exporters, and instrumentation. To enable
+telemetry, install the `otel` extra and set `OTEL_EXPORTER_OTLP_ENDPOINT`:
+
+```bash
+pdm lock -G :all --update-reuse
+pdm install -G otel
+```
+
 ### Building for Production
 The `pdm run web-build` command generates the static assets in the `dist/` directory, which are then served by the FastAPI backend.

@@ -13,11 +13,15 @@ dependencies = [
     "sxpb-llm[async] @ git+https://github.com/intrawake/sxpb-llm.git@efaa8cb41ca1ed8a2a1615f98e6a70180f57f651",
     "fastapi>=0.136.1",
     "uvicorn>=0.46.0",
+    "httpx2>=2.5.0",
+]
+
+[project.optional-dependencies]
+otel = [
     "opentelemetry-sdk",
     "opentelemetry-instrumentation-fastapi",
-    "opentelemetry-instrumentation-logging",
+    "opentelemetry-instrumentation-logging>=0.65b0",
     "opentelemetry-exporter-otlp",
-    "httpx2>=2.5.0",
 ]
 
 [project.urls]
@@ -63,3 +67,6 @@ tidytest = {composite = ["tidy", "lint", "test"]}
 
 [tool.ty.environment]
 root = ["src", "test", "."]
+
+[tool.ty.analysis]
+allowed-unresolved-imports = ["opentelemetry", "opentelemetry.**"]

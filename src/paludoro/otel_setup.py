@@ -30,7 +30,7 @@ def init_otel(service_name: str, config: MutableMapping):
         from opentelemetry.sdk.resources import Resource
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor
-        from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+        from opentelemetry.sdk._logs import LoggerProvider
         from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
             OTLPSpanExporter,
@@ -38,7 +38,7 @@ def init_otel(service_name: str, config: MutableMapping):
         from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
         from opentelemetry.instrumentation.logging import LoggingInstrumentor
     except ImportError:
-        logging.warning("OpenTelemetry not installed. Skipping setup.")
+        logging.warning("Skipping OpenTelemetry setup; install Paludoro's otel extra.")
         return
 
     resource = Resource.create({"service.name": service_name})
@@ -57,10 +57,8 @@ def init_otel(service_name: str, config: MutableMapping):
         log_exporter = OTLPLogExporter()
         logger_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
 
-        # Add handler to root logger
-        handler = LoggingHandler(level=logging.NOTSET, logger_provider=logger_provider)
-        logging.getLogger().addHandler(handler)
-
         LoggingInstrumentor().instrument(
-            set_logging_format=True, log_level=logging.INFO
+            set_logging_format=True,
+            log_level=logging.INFO,
+            log_handler_level=logging.NOTSET,
         )
