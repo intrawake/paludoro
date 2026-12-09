@@ -109,6 +109,7 @@ class PaludoroSession:
     active_turn_ids: set = field(default_factory=set)
     pending_chat_work: List[ChatWork] = field(default_factory=list)
     chat_worker_running: bool = False
+    manual_runs: int = 0
     # List of functions (artipath, content) -> content
     on_save_hooks: List = field(default_factory=list)
 

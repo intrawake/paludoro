@@ -9,6 +9,10 @@ const extraOptions = document.getElementById("extra-options") as HTMLDivElement;
 const refreshBtn = document.getElementById("refresh-btn") as HTMLButtonElement;
 const artifactList = document.getElementById("artifact-list") as HTMLDivElement;
 const agentList = document.getElementById("agent-list") as HTMLDivElement;
+const reloadConfigBtn = document.getElementById(
+  "reload-config-btn",
+) as HTMLButtonElement;
+const configReloadStatus = document.getElementById("config-reload-status")!;
 let isThinking = false;
 let isSubmitting = false;
 const chatQueue = document.getElementById("chat-queue") as HTMLDivElement;
@@ -114,6 +118,25 @@ async function rebuildAgents() {
     console.error("Failed to rebuild agents:", e);
   }
 }
+
+reloadConfigBtn.onclick = async () => {
+  reloadConfigBtn.disabled = true;
+  configReloadStatus.textContent = "Reloading…";
+  try {
+    const res = await fetch("/api/config/reload", { method: "POST" });
+    if (!res.ok) {
+      const data = await res.json();
+      configReloadStatus.textContent = data.error || "Could not reload config.";
+      return;
+    }
+    await Promise.all([rebuildAgents(), rebuildArtifacts(), fetchUserRole()]);
+    configReloadStatus.textContent = "Config reloaded.";
+  } catch {
+    configReloadStatus.textContent = "Could not reload config.";
+  } finally {
+    reloadConfigBtn.disabled = false;
+  }
+};
 
 async function runAgent(agentName: string) {
   if (isThinking) return;

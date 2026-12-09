@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from paludoro.agent_pipeline import AgentPipeline
-from paludoro.server import get_resource_path, load_config
+from paludoro.config import load_config, load_default_artifacts
 from paludoro.state import PaludoroSession
 
 
@@ -35,36 +35,9 @@ def test_expose_by_artipath_defaults():
             source_content = "(value 42)"
             source_path.write_text(source_content)
 
-            # Reload config to ensure we're using our temp one
-            config = load_config()
-
-            # Replicate the default_artifacts logic from server.py (or test it via session)
-            default_artifacts = {}
-
-            agent_dict = config.get("agent_dict", {})
-            for agent_name, agent_config in agent_dict.items():
-                eba = agent_config.get("expose_by_artipath", [])
-                if isinstance(eba, MutableSequence):
-                    for item in eba:
-                        if isinstance(item, MutableMapping):
-                            for artipath, details in item.items():
-                                if (
-                                    isinstance(details, MutableMapping)
-                                    and "default" in details
-                                ):
-                                    default_f = details["default"]
-                                    p = get_resource_path(default_f)
-                                    if p.exists():
-                                        content = p.read_text()
-                                        if artipath not in default_artifacts:
-                                            default_artifacts[artipath] = content
-
-            # Check if default_artifacts was populated correctly
-            assert "target.sxpb" in default_artifacts
-            assert default_artifacts["target.sxpb"] == source_content
-
-            # Ensure it works in a real session
-            session = PaludoroSession(default_artifacts=default_artifacts)
+            session = PaludoroSession(
+                default_artifacts=load_default_artifacts(load_config())
+            )
             session.reset()
             assert session.artifacts.get("target.sxpb") == source_content
         finally:

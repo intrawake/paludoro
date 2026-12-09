@@ -1,4 +1,5 @@
 from collections.abc import MutableMapping, MutableSequence
+from dataclasses import replace
 import asyncio
 import base64
 import json
@@ -21,8 +22,8 @@ import sxpb
 
 from paludoro.agent_pipeline import AgentPipeline
 from paludoro.api import get_llm_request_log, set_llm_log_maxlen
-from paludoro.state import ChatWork, PaludoroSession
-from paludoro.config import load_config, get_resource_path
+from paludoro.state import ArtifactRevision, ChatWork, PaludoroSession
+from paludoro.config import load_config, load_default_artifacts
 from paludoro import otel_setup
 
 
@@ -49,31 +50,7 @@ IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 config = load_config()
 CHAT_HISTORY_ARTIFACT = config.get("chat_history", "chat_history.sxpb")
 
-default_artifacts = {}
-expose_filepaths = config.get("expose_filepaths", [])
-if isinstance(expose_filepaths, MutableSequence):
-    for f in expose_filepaths:
-        p = get_resource_path(f)
-        if p.exists():
-            content = p.read_text()
-            default_artifacts[f] = content
-
-agent_dict = config.get("agent_dict", {})
-for agent_name, agent_config in agent_dict.items():
-    eba = agent_config.get("expose_by_artipath", [])
-    if isinstance(eba, MutableSequence):
-        for item in eba:
-            if isinstance(item, MutableMapping):
-                for artipath, details in item.items():
-                    if isinstance(details, MutableMapping) and "default" in details:
-                        default_f = details["default"]
-                        p = get_resource_path(default_f)
-                        if p.exists():
-                            content = p.read_text()
-                            if artipath not in default_artifacts:
-                                default_artifacts[artipath] = content
-
-global_session = PaludoroSession(default_artifacts=default_artifacts)
+global_session = PaludoroSession(default_artifacts=load_default_artifacts(config))
 
 
 def image_save_hook(artipath: str, content: str) -> str:
@@ -106,10 +83,11 @@ def history_version_hook(artipath: str, content: str) -> str:
 global_session.on_save_hooks.append(history_version_hook)
 
 
-def persist_state():
+def persist_state(session: PaludoroSession | None = None):
     """Atomically persist the complete session state."""
+    session = global_session if session is None else session
     tmp_path = ARTIFACTS_FILE.with_suffix(".json.tmp")
-    tmp_path.write_text(json.dumps(global_session.to_dict()))
+    tmp_path.write_text(json.dumps(session.to_dict()))
     os.replace(tmp_path, ARTIFACTS_FILE)
 
 
@@ -192,10 +170,15 @@ try:
 except ImportError:
     pass
 
-# Initialize LLM request log size from config (default 10)
-_llm_log_size = config.get("llm_request_log_size", 10)
-if isinstance(_llm_log_size, int) and _llm_log_size > 0:
-    set_llm_log_maxlen(_llm_log_size)
+
+def configure_llm_log(settings: MutableMapping):
+    size = settings.get("llm_request_log_size", 10)
+    set_llm_log_maxlen(
+        size if isinstance(size, int) and 0 < size <= sys.maxsize else 10
+    )
+
+
+configure_llm_log(config)
 
 _cached_history_str = ""
 _cached_history = []
@@ -460,6 +443,57 @@ async def delete_artifact_version(artipath: str, version_index: int):
     }
 
 
+@app.post("/api/config/reload")
+async def reload_config():
+    global config
+    session = global_session
+    if session.chat_busy or session.manual_runs:
+        return JSONResponse(
+            status_code=409, content={"error": "Wait for agents to finish."}
+        )
+
+    try:
+        updated = load_config(strict=True)
+        if updated.get("chat_history", "chat_history.sxpb") != CHAT_HISTORY_ARTIFACT:
+            raise ValueError("Changing the chat_history path requires a restart.")
+        defaults = load_default_artifacts(updated, strict=True)
+    except (OSError, ValueError, TypeError) as e:
+        return JSONResponse(status_code=400, content={"error": str(e)})
+
+    staged = replace(
+        session,
+        artifacts=session.artifacts.copy(),
+        artifact_versions=session.artifact_versions.copy(),
+    )
+    for path, content in defaults.items():
+        if path == CHAT_HISTORY_ARTIFACT or content == session.artifacts.get(path):
+            continue
+        revisions = staged.revisions_for(path)
+        latest = next((r for r in reversed(revisions) if not r.audit_only), None)
+        if path in session.artifacts and (latest is None or latest.source != "default"):
+            continue
+        staged.artifacts[path] = content
+        staged.artifact_versions[path] = [
+            *revisions,
+            ArtifactRevision(content, source="default"),
+        ]
+
+    if staged.artifacts != session.artifacts:
+        try:
+            persist_state(staged)
+        except OSError:
+            logging.exception("Failed to save reloaded defaults")
+            return JSONResponse(
+                status_code=500, content={"error": "Could not save reloaded defaults."}
+            )
+        session.artifacts = staged.artifacts
+        session.artifact_versions = staged.artifact_versions
+    session.default_artifacts = defaults
+    config = updated
+    configure_llm_log(config)
+    return {"status": "ok"}
+
+
 @app.get("/api/agents")
 async def get_agents():
     return {"agents": list(config.get("agent_dict", {}).keys())}
@@ -492,12 +526,14 @@ async def run_specific_agent(agent_name: str, background_tasks: BackgroundTasks)
             status_code=404, content={"error": f"Agent {agent_name} not found"}
         )
 
-    global_session.pipeline_triggers += 1
-    trigger_gen = global_session.pipeline_triggers
+    session = global_session
+    session.pipeline_triggers += 1
+    session.manual_runs += 1
+    trigger_gen = session.pipeline_triggers
 
     async def run_agent_bg():
         try:
-            pipeline = AgentPipeline(config, global_session)
+            pipeline = AgentPipeline(config, session)
             # We don't have a specific 'triggered_by' for on-demand runs
             await pipeline.run_agent(agent_name)
             try:
@@ -507,7 +543,8 @@ async def run_specific_agent(agent_name: str, background_tasks: BackgroundTasks)
         except Exception as e:
             print(f"Manual agent run failed: {e}")
         finally:
-            global_session.pipeline_finishes += 1
+            session.pipeline_finishes += 1
+            session.manual_runs -= 1
 
     background_tasks.add_task(run_agent_bg)
     return {"status": "ok", "trigger_gen": trigger_gen}
